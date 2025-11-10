@@ -4,6 +4,7 @@
 bin/
 gen/
 target/
+logs/
 
 ###############
 # Java class files

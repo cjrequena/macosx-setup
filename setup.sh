@@ -1,61 +1,80 @@
-#!/bin/sh
+#!/bin/bash
+set -euo pipefail
 
-NONE='\033[00m'
-RED='\033[01;31m'
-GREEN='\033[01;32m'
-YELLOW='\033[01;33m'
-PURPLE='\033[01;35m'
-CYAN='\033[01;36m'
-WHITE='\033[01;37m'
+# ========== Color Codes ==========
+NONE='\033[0m'
+RED='\033[1;31m'
+GREEN='\033[1;32m'
+YELLOW='\033[1;33m'
+PURPLE='\033[1;35m'
+CYAN='\033[1;36m'
+WHITE='\033[1;37m'
 BOLD='\033[1m'
 UNDERLINE='\033[4m'
 
-# chmod +x
-echo  "${GREEN}-------------------------- ${NONE}"
-echo  "${GREEN}Giving execution permission to provision shellscripts ${NONE}"
-echo  "${GREEN}-------------------------- ${NONE}"
-find ./provision -type f -iname "*.sh" -exec chmod +x {} \;
-echo  "${GREEN}DONE ${NONE}"
-echo  "${GREEN} ${NONE}"
+# ========== Helper Functions ==========
+section() { echo -e "\n${PURPLE}========== $1 ==========${NONE}\n"; }
+info()    { echo -e "${CYAN}ℹ️  $1${NONE}"; }
+success() { echo -e "${GREEN}✅ $1${NONE}"; }
+warn()    { echo -e "${YELLOW}⚠️  $1${NONE}"; }
+error()   { echo -e "${RED}❌ $1${NONE}"; }
 
-# Set hostname
-echo  "${GREEN}-------------------------- ${NONE}"
-echo  "${GREEN}Setting hostname ${NONE}"
-echo  "${GREEN}-------------------------- ${NONE}"
-sh ./provision/shell/set_hostname.sh
-echo  "${GREEN}DONE ${NONE}"
-echo  "${GREEN} ${NONE}"
+# ========== 1. Give execution permissions ==========
+section "Setting execution permissions for provisioning scripts"
+if find ./provision -type f -iname "*.sh" -exec chmod +x {} \;; then
+  success "All shell scripts under ./provision are now executable."
+else
+  error "Failed to set execution permissions."
+  exit 1
+fi
 
+# ========== 2. Set Hostname ==========
+section "Setting system hostname"
+if sh ./provision/shell/set_hostname.sh; then
+  success "Hostname configuration complete."
+else
+  error "Hostname setup failed."
+  exit 1
+fi
 
-# Install homebrew
-echo  "${GREEN}-------------------------- ${NONE}"
-echo  "${GREEN}Installing Homebrew ${NONE}"
-echo  "${GREEN}-------------------------- ${NONE}"
-sh ./provision/shell/brew_install.sh
-echo  "${GREEN}DONE ${NONE}"
-echo  "${GREEN} ${NONE}"
+# ========== 3. Install Homebrew ==========
+section "Installing Homebrew"
+if sh ./provision/shell/install_brew.sh; then
+  success "Homebrew installation complete."
+else
+  error "Homebrew installation failed."
+  exit 1
+fi
 
-# Install ansible
-echo  "${GREEN}-------------------------- ${NONE}"
-echo  "${GREEN}Installing Ansible ${NONE}"
-echo  "${GREEN}-------------------------- ${NONE}"
-sh ./provision/shell/ansible_install.sh
-echo  "${GREEN}DONE ${NONE}"
-echo  "${GREEN} ${NONE}"
+# ========== 4. Install Ansible ==========
+section "Installing Ansible"
+if sh ./provision/shell/install_ansible.sh; then
+  success "Ansible installation complete."
+else
+  error "Ansible installation failed."
+  exit 1
+fi
 
-# Execute ansible playbook.
-echo  "${GREEN}-------------------------- ${NONE}"
-echo  "${GREEN}Executing ansible playbook ${NONE}"
-echo  "${GREEN}-------------------------- ${NONE}"
-ansible-playbook  provision/ansible/playbook.yml
-echo  "${GREEN} ${NONE}"
+# ========== 5. Execute Ansible Playbook ==========
+section "Running Ansible playbook"
+if ansible-playbook provision/ansible/playbook.yml; then
+  success "Ansible playbook executed successfully."
+else
+  error "Ansible playbook execution failed."
+  exit 1
+fi
 
-# Configuring .zprofile
-echo  "${GREEN}-------------------------- ${NONE}"
-echo  "${GREEN}Configuring .zprofile ${NONE}"
-echo  "${GREEN}-------------------------- ${NONE}"
-cp .bash_profile ~/
-cp .zprofile ~/
-source ~/.zprofile 
-echo  "${GREEN}DONE ${NONE}"
-echo  "${GREEN} ${NONE}"
+# ========== 6. Configure Shell Profiles ==========
+section "Configuring shell profiles"
+cp -v .bash_profile ~/
+cp -v .zprofile ~/
+if source ~/.zprofile; then
+  success ".zprofile loaded successfully."
+else
+  warn "Couldn't source .zprofile automatically. Please open a new terminal."
+fi
+
+# ========== Completion ==========
+section "Provisioning Complete 🎉"
+success "Your macOS environment has been configured successfully!"
+info "Next step: restart your terminal or run 'source ~/.zprofile' to finalize environment variables."
