@@ -1,46 +1,23 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Installs Ansible via Homebrew and the Galaxy collections the playbook needs.
 set -euo pipefail
+# shellcheck source=../../lib/common.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/common.sh"
 
-# ========== Color Codes ==========
-NONE='\033[0m'
-RED='\033[1;31m'
-GREEN='\033[1;32m'
-YELLOW='\033[1;33m'
-PURPLE='\033[1;35m'
-CYAN='\033[1;36m'
-WHITE='\033[1;37m'
-BOLD='\033[1m'
-UNDERLINE='\033[4m'
+require_macos
+ensure_brew_on_path || die "Homebrew is not installed. Run provision/shell/install_brew.sh first."
 
-# ========== Helper Functions ==========
-info()    { echo -e "${CYAN}ℹ️  $1${NONE}"; }
-success() { echo -e "${GREEN}✅ $1${NONE}"; }
-warn()    { echo -e "${YELLOW}⚠️  $1${NONE}"; }
-error()   { echo -e "${RED}❌ $1${NONE}"; }
-
-# ========== Check for Homebrew ==========
-if ! command -v brew &>/dev/null; then
-  warn "Homebrew is not installed. Installing Homebrew first..."
-  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || {
-    error "Failed to install Homebrew!"
-    exit 1
-  }
-  success "Homebrew installed successfully."
+# ========== Ansible ==========
+if command -v ansible-playbook >/dev/null 2>&1; then
+  success "Ansible already installed ($(ansible --version 2>/dev/null | head -1))."
 else
-  info "Homebrew is already installed."
-fi
-
-# ========== Ansible Installation ==========
-if ! command -v ansible &>/dev/null; then
   info "Installing Ansible via Homebrew..."
-  brew install ansible || {
-    error "Failed to install Ansible!"
-    exit 1
-  }
-  success "Ansible installed successfully."
-else
-  success "You already have Ansible installed."
+  brew install ansible || die "Failed to install Ansible."
+  success "Ansible installed."
 fi
 
-# ========== Completion Message ==========
-success "All done! 🎉"
+# ========== Galaxy collections ==========
+info "Installing Ansible Galaxy requirements..."
+ansible-galaxy collection install -r "$REPO_ROOT/provision/ansible/requirements.yml" \
+  || die "Failed to install Ansible Galaxy collections."
+success "Ansible is ready. 🎉"

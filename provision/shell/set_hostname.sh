@@ -1,48 +1,46 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Sets HostName, LocalHostName and ComputerName.
+# Usage: set_hostname.sh [name]   (or MAC_HOSTNAME=name set_hostname.sh)
 set -euo pipefail
+# shellcheck source=../../lib/common.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/common.sh"
 
-# ========== Color Codes ==========
-NONE='\033[0m'
-RED='\033[1;31m'
-GREEN='\033[1;32m'
-YELLOW='\033[1;33m'
-PURPLE='\033[1;35m'
-CYAN='\033[1;36m'
-WHITE='\033[1;37m'
-BOLD='\033[1m'
-UNDERLINE='\033[4m'
+require_macos
 
-# ========== Helper Functions ==========
-info()    { echo -e "${CYAN}ℹ️  $1${NONE}"; }
-success() { echo -e "${GREEN}✅ $1${NONE}"; }
-warn()    { echo -e "${YELLOW}⚠️  $1${NONE}"; }
-error()   { echo -e "${RED}❌ $1${NONE}"; }
+current="$(scutil --get ComputerName 2>/dev/null || hostname -s)"
+name="${1:-${MAC_HOSTNAME:-}}"
 
-# ========== Configuration ==========
-NEW_NAME="aries-macbook"
-
-# ========== Change Hostname ==========
-info "Changing system hostnames to '${NEW_NAME}'..."
-
-sudo scutil --set HostName "${NEW_NAME}" || { error "Failed to set HostName."; exit 1; }
-sudo scutil --set LocalHostName "${NEW_NAME}" || { error "Failed to set LocalHostName."; exit 1; }
-sudo scutil --set ComputerName "${NEW_NAME}" || { error "Failed to set ComputerName."; exit 1; }
-
-# ========== Flush DNS Cache ==========
-info "Flushing DNS cache..."
-if dscacheutil -flushcache && sudo killall -HUP mDNSResponder 2>/dev/null; then
-  success "DNS cache flushed successfully."
-else
-  warn "Unable to flush DNS cache completely — you may need to restart networking."
+if [[ -z "$name" ]]; then
+  if [[ -t 0 ]]; then
+    read -r -p "Hostname [${current}]: " name
+  fi
+  name="${name:-$current}"
 fi
 
-# ========== Verification ==========
-info "Verifying changes..."
-echo
-echo -e "${WHITE}HostName:${NONE}       $(scutil --get HostName)"
-echo -e "${WHITE}LocalHostName:${NONE}  $(scutil --get LocalHostName)"
-echo -e "${WHITE}ComputerName:${NONE}   $(scutil --get ComputerName)"
-echo
+# LocalHostName (Bonjour) allows only letters, digits and hyphens.
+local_name="$(printf '%s' "$name" | tr -cs '[:alnum:]-' '-' | sed -E 's/^-+//; s/-+$//')"
+[[ -n "$local_name" ]] || die "Invalid hostname: '$name'."
 
-# ========== Completion ==========
-success "System hostname successfully changed to '${NEW_NAME}' 🎉"
+if [[ "$(scutil --get HostName 2>/dev/null || true)" == "$local_name" \
+   && "$(scutil --get LocalHostName 2>/dev/null || true)" == "$local_name" \
+   && "$current" == "$name" ]]; then
+  success "Hostname already set to '${name}'. Nothing to do."
+  exit 0
+fi
+
+info "Setting hostname to '${name}' (LocalHostName: '${local_name}')..."
+sudo scutil --set ComputerName  "$name"       || die "Failed to set ComputerName."
+sudo scutil --set HostName      "$local_name" || die "Failed to set HostName."
+sudo scutil --set LocalHostName "$local_name" || die "Failed to set LocalHostName."
+
+info "Flushing DNS cache..."
+if sudo dscacheutil -flushcache && sudo killall -HUP mDNSResponder 2>/dev/null; then
+  success "DNS cache flushed."
+else
+  warn "Could not fully flush the DNS cache; a reboot may be needed."
+fi
+
+printf '\n%sHostName:%s       %s\n'   "$WHITE" "$NONE" "$(scutil --get HostName)"
+printf '%sLocalHostName:%s  %s\n'     "$WHITE" "$NONE" "$(scutil --get LocalHostName)"
+printf '%sComputerName:%s   %s\n\n'   "$WHITE" "$NONE" "$(scutil --get ComputerName)"
+success "Hostname set to '${name}'. 🎉"

@@ -1,148 +1,455 @@
 # 🍎 macOS Provisioning Setup
 
-This repository provides an automated provisioning system for macOS using **Homebrew**, **Ansible**, and custom shell scripts.  
-It handles setup tasks like hostname configuration, package installation, and environment initialization — all in one go.
+[![lint](https://github.com/cjrequena/macosx-setup/actions/workflows/lint.yml/badge.svg)](https://github.com/cjrequena/macosx-setup/actions/workflows/lint.yml)
+
+Automated, repeatable setup for a macOS workstation using **Homebrew**, **Ansible** and a few shell scripts.
+One command sets the hostname, installs Homebrew, Ansible and every app and CLI tool, then links your zsh dotfiles.
+
+- **Idempotent**: every step can be run again safely. Things already done are skipped.
+- **One list of packages**: everything installed lives in `provision/ansible/vars/packages.yml`.
+- **No secrets in git**: private values go in untracked `*.local` files, and tokens go in the macOS Keychain.
+- **Logged**: every run is saved to `logs/provision_<timestamp>.log`.
+
+Tested on **macOS 26 (Apple Silicon)**. Intel Macs work too (Homebrew under `/usr/local`).
 
 ---
 
-## 🚀 Features
+## 📑 Contents
 
-- ✅ Automatic **Homebrew** installation (if missing)
-- ✅ **Ansible** installation and playbook execution
-- ✅ Custom **hostname** configuration
-- ✅ Automatic permission fixes for provisioning scripts
-- ✅ Auto-copy and activation of `.bash_profile` and `.zprofile`
-- ✅ **Full logging** for every run (under `./logs`)
-- ✅ Clear, color-coded progress messages for easy tracking
-
----
-
-## 📦 Prerequisites
-
-- macOS (tested on macOS Ventura & Sonoma)
-- Internet connection (for Homebrew & Ansible installation)
-- Admin privileges (`sudo` access)
+1. [Step-by-step setup](#-step-by-step-setup)
+2. [What `setup.sh` does](#-what-setupsh-does)
+3. [Options and make targets](#-options-and-make-targets)
+4. [Project structure](#-project-structure)
+5. [Managing packages](#-managing-packages)
+6. [Shell configuration](#-shell-configuration)
+7. [Git hosting accounts and tokens](#-git-hosting-accounts-and-tokens)
+8. [Keeping things up to date](#-keeping-things-up-to-date)
+9. [Troubleshooting](#-troubleshooting)
+10. [Development](#-development)
 
 ---
 
-## ⚙️ Structure Overview
+## 🧭 Step-by-step setup
 
+### Step 0: Before you start
+
+You need:
+
+- A Mac running macOS 14 or later, signed in with an **administrator** account (you'll need `sudo`).
+- An internet connection. The full run downloads several GB of apps.
+- About **30–60 minutes**, mostly unattended.
+
+On a Mac you already use, it's worth doing this first:
+
+- Back up with Time Machine.
+- Note any custom lines in `~/.zshrc` and `~/.zprofile`. They'll be backed up automatically, but you'll want to move anything you need into the `*.local` files afterwards (see [Step 7](#step-7-add-your-private-settings)).
+
+### Step 1: Install the Xcode Command Line Tools
+
+A brand-new Mac has no `git`. Open **Terminal** (Applications → Utilities) and run:
+
+```bash
+xcode-select --install
 ```
+
+Click **Install** in the dialog and wait for it to finish (around 5–10 minutes). Check it worked:
+
+```bash
+xcode-select -p     # → /Library/Developer/CommandLineTools
+git --version
+```
+
+> If the tools are already installed, the command says so and you can move on.
+
+### Step 2: Clone the repository
+
+```bash
+mkdir -p ~/Development && cd ~/Development
+git clone https://github.com/cjrequena/macosx-setup.git
+cd macosx-setup
+```
+
+### Step 3: Review and customise (optional but recommended)
+
+Take a couple of minutes to decide what this Mac should get:
+
+| What | Where | Notes |
+|---|---|---|
+| Apps (casks) and CLI tools (formulae) | `provision/ansible/vars/packages.yml` | Comment out or delete anything you don't want. |
+| Hostname | `--hostname NAME` flag, or `MAC_HOSTNAME` | If you give neither, you'll be prompted. The default is the current name. |
+| Shell aliases and tools | `dotfiles/.zshrc` | Shared across your Macs. |
+
+See [Managing packages](#-managing-packages) for how to check a package name.
+
+### Step 4: Run the setup
+
+```bash
+./setup.sh --hostname my-macbook
+```
+
+Or run `./setup.sh` and type the hostname when asked. Use `--skip-hostname` to leave it unchanged.
+
+**What to expect while it runs:**
+
+1. **Password prompt**, once at the start. It's kept alive for the rest of the run.
+2. **Homebrew** installs non-interactively (first run only).
+3. **Ansible** installs, plus the `community.general` collection.
+4. **The playbook** installs all formulae, then all casks. This is the long part.
+   - Some casks may ask for your password again, or open a macOS dialog.
+5. **SDKMAN** is installed into `~/.sdkman` (first run only).
+6. **Dotfiles** are symlinked into your home folder. Existing files are renamed to `<file>.bak.<timestamp>`.
+
+When it finishes you'll see `Provisioning complete 🎉` and the path to the log file.
+
+> 💡 **Want to preview first?** `./setup.sh --skip-hostname --check` installs Homebrew and Ansible if needed, then runs the playbook in dry-run mode. It shows which packages *would* be installed, without installing them.
+
+### Step 5: Approve system extensions
+
+Some apps need you to allow them before they work. Open **System Settings → Privacy & Security** and click **Allow** for any blocked software, then open the app once:
+
+- **Docker Desktop**: open it, accept the terms, and let it install its helper.
+- **VirtualBox**: allow the Oracle system extension (may require a restart).
+- **GPG Suite**, **ProtonVPN**, **Alfred**: grant the permissions they ask for on first launch.
+
+If a cask failed because it was blocked, approve it and re-run just the playbook:
+
+```bash
+./setup.sh --only playbook
+```
+
+### Step 6: Open a new terminal
+
+The new shell configuration loads in new terminal windows. Open one, or reload in place:
+
+```bash
+exec zsh -l
+```
+
+You should see the login banner (greeting, IP addresses, uptime).
+
+### Step 7: Add your private settings
+
+The first `dotfiles` run created two **untracked** files from templates. Edit them:
+
+**`~/.zprofile.local`**: environment values specific to this machine:
+
+```zsh
+export AWS_PROFILE=my-profile
+export GREETING_NAME="Your Name"
+# export SHOW_BANNER=0        # turn off the login banner
+```
+
+**`~/.zshrc.local`**: personal interactive config, such as your git hosting accounts:
+
+```zsh
+GITLAB_HOSTS=(
+  work      "https://gitlab.com"
+)
+GITHUB_HOSTS=(
+  personal  "https://github.com"
+)
+```
+
+If you had a previous `~/.zshrc`, look in `~/.zshrc.bak.<timestamp>` and move anything you still need into `~/.zshrc.local`. **Don't copy tokens.** Store them in the Keychain instead (next step).
+
+### Step 8: Store your tokens in the Keychain
+
+For each account in `GITLAB_HOSTS` / `GITHUB_HOSTS`, run this once. It asks you to paste the token and stores it in the macOS Keychain:
+
+```bash
+token-set gitlab work
+token-set github personal
+```
+
+Then switch accounts whenever you need to:
+
+```bash
+gitlab-use work       # exports GITLAB_TOKEN / GITLAB_HOST
+github-use            # with no argument: lists accounts and shows the active one
+```
+
+The first time a token is read, macOS may ask to allow access. Choose **Always Allow**.
+More details are in [Git hosting accounts and tokens](#-git-hosting-accounts-and-tokens).
+
+> 🔐 Once everything works, delete any `~/.zshrc.bak.*` file that contains tokens in plain text.
+
+### Step 9: Set up language runtimes
+
+The version managers are installed, but no language versions yet. Install the ones you use:
+
+```bash
+# Python (pyenv)
+pyenv install 3.13
+pyenv global 3.13
+
+# Node.js (nvm)
+mkdir -p ~/.nvm
+nvm install --lts
+nvm alias default 'lts/*'
+
+# Ruby (rbenv)
+rbenv install 3.4.1
+rbenv global 3.4.1
+
+# Java, Maven, Gradle (SDKMAN, installed by the `sdkman` step)
+sdk install java
+sdk install maven
+sdk install gradle
+# optional: let jenv manage SDKMAN's JDKs
+jenv add ~/.sdkman/candidates/java/current
+```
+
+> Use `pyenv install --list`, `nvm ls-remote --lts`, `rbenv install --list` and `sdk list java` to see available versions.
+
+### Step 10: Configure git and SSH
+
+These are personal, so they're not automated:
+
+```bash
+git config --global user.name  "Your Name"
+git config --global user.email "you@example.com"
+git config --global init.defaultBranch main
+git lfs install
+
+ssh-keygen -t ed25519 -C "you@example.com"
+ssh-add --apple-use-keychain ~/.ssh/id_ed25519
+pbcopy < ~/.ssh/id_ed25519.pub      # then paste it into GitHub / GitLab → SSH keys
+```
+
+### Step 11: Verify
+
+```bash
+scutil --get ComputerName           # your hostname
+brew doctor                         # "Your system is ready to brew."
+ansible --version
+python --version && node --version && ruby --version && java -version
+make check                          # dry run should report nothing left to install
+time zsh -i -c exit                 # shell startup should be well under 2s
+```
+
+✅ Done. Your Mac is set up.
+
+---
+
+## 🧠 What `setup.sh` does
+
+`setup.sh` runs these steps in order. Every step is safe to run again.
+
+| Step | Script | What it does |
+|---|---|---|
+| `hostname` | `provision/shell/set_hostname.sh` | Sets ComputerName, HostName and LocalHostName (cleaned up to letters, digits and `-`), then flushes the DNS cache. Skips if already set. |
+| `brew` | `provision/shell/install_brew.sh` | Installs the Xcode Command Line Tools and Homebrew (non-interactive), puts `brew` on PATH, runs `brew update`. |
+| `ansible` | `provision/shell/install_ansible.sh` | Installs Ansible and the Galaxy collections in `provision/ansible/requirements.yml`. |
+| `playbook` | `provision/ansible/playbook.yml` | Installs every formula and cask in `provision/ansible/vars/packages.yml`. Only upgrades when you pass `--upgrade`. |
+| `sdkman` | `provision/shell/install_sdkman.sh` | Installs [SDKMAN](https://sdkman.io) into `~/.sdkman` with Homebrew's bash (the installer needs bash 4+). It doesn't edit your rc files, because `.zshrc` already loads SDKMAN. Skips if already installed. |
+| `dotfiles` | `provision/shell/link_dotfiles.sh` | Symlinks `dotfiles/*` into `$HOME`, backing up existing files. Creates `*.local` files from templates if missing. |
+
+---
+
+## 🎛 Options and make targets
+
+```text
+./setup.sh [options]
+
+  --hostname NAME     Hostname to set (default: prompt, or $MAC_HOSTNAME)
+  --skip-hostname     Don't touch the hostname
+  --only STEP[,STEP]  Run only the given step(s)
+  --skip STEP[,STEP]  Skip the given step(s)
+  --upgrade           Upgrade all Homebrew packages during the playbook step
+  --check             Run the playbook in --check --diff mode (no changes)
+  -y, --yes           Don't ask for confirmation
+  -h, --help          Show this help
+
+Steps: hostname, brew, ansible, playbook, sdkman, dotfiles
+```
+
+Examples:
+
+```bash
+./setup.sh --hostname aries-macbook       # full run with a fixed hostname
+./setup.sh --skip-hostname                # everything except the hostname
+./setup.sh --only playbook                # just install missing packages
+./setup.sh --only playbook --upgrade      # install missing packages and upgrade all
+./setup.sh --only dotfiles                # just (re)link dotfiles
+./setup.sh --skip hostname,dotfiles       # skip several steps
+```
+
+| Make target | Description |
+|---|---|
+| `make help` | List targets |
+| `make setup` | Full provisioning (`./setup.sh`) |
+| `make check` | Dry-run the playbook, showing what would change |
+| `make upgrade` | Install missing packages and upgrade everything |
+| `make dotfiles` | Link dotfiles into `$HOME` |
+| `make deps` | Install lint tools (`shellcheck`, `ansible-lint`) |
+| `make lint` | shellcheck + `zsh -n` + ansible-lint + playbook syntax check |
+
+---
+
+## ⚙️ Project structure
+
+```text
 .
+├── setup.sh                      # Entry point: flags, logging, step runner
+├── Makefile                      # Shortcuts: setup, check, upgrade, lint
+├── lib/
+│   └── common.sh                 # Shared colors, logging and Homebrew helpers
 ├── provision/
-│   ├── ansible/
-│   │   └── playbook.yml
-│   └── shell/
-│       ├── install_ansible.sh
-│       ├── install_brew.sh
-│       └── set_hostname.sh
-├── .bash_profile
-├── .zprofile
-├── setup.sh                # Main provisioning script
-└── logs/                   # Auto-created folder for logs
+│   ├── shell/
+│   │   ├── set_hostname.sh
+│   │   ├── install_brew.sh
+│   │   ├── install_ansible.sh
+│   │   ├── install_sdkman.sh
+│   │   └── link_dotfiles.sh
+│   └── ansible/
+│       ├── ansible.cfg
+│       ├── inventory.ini         # localhost, local connection
+│       ├── requirements.yml      # community.general
+│       ├── playbook.yml
+│       └── vars/
+│           └── packages.yml      # ← the list of everything installed
+├── dotfiles/
+│   ├── .zprofile                 # Login env: Homebrew, PATH, tool roots
+│   ├── .zshrc                    # Interactive: aliases, version managers, accounts, banner
+│   ├── .zprofile.local.example   # Template → ~/.zprofile.local (untracked)
+│   └── .zshrc.local.example      # Template → ~/.zshrc.local (untracked)
+├── .github/workflows/lint.yml    # CI: shellcheck, zsh syntax, ansible-lint
+└── logs/                         # Run logs (git-ignored)
 ```
 
 ---
 
-## 🧠 How It Works
+## 📦 Managing packages
 
-The main script (`setup.sh`) performs the following steps:
+Everything Homebrew installs is listed in **`provision/ansible/vars/packages.yml`**:
 
-1. **Make all provisioning scripts executable**
-2. **Set the system hostname**
-3. **Install Homebrew**
-4. **Install Ansible**
-5. **Run your Ansible playbook**
-6. **Copy & load shell profiles**
+- `brew_cask_packages`: GUI apps (`brew install --cask …`)
+- `brew_packages`: CLI tools (`brew install …`)
 
-All output is streamed both to your terminal and to a timestamped log file in `./logs`.
-
----
-
-## 🧰 Usage
-
-### 1. Clone the repository
+**Adding a package:**
 
 ```bash
-git clone https://github.com/<your-username>/<your-repo>.git
-cd <your-repo>
+brew search <word>                  # find the exact name
+brew info --cask <name>             # make sure it exists and isn't deprecated or disabled
+brew info <name>                    # same, for formulae
 ```
 
-### 2. Make the setup script executable
+Add the name to the right list, then:
 
 ```bash
-chmod +x setup.sh
+make check                          # preview
+./setup.sh --only playbook          # install
 ```
 
-### 3. Run the provisioning script
+**Removing a package:** delete it from the list. The playbook doesn't uninstall anything, so run `brew uninstall [--cask] <name>` yourself.
+
+**Only casks or only formulae:** use Ansible tags:
 
 ```bash
-./setup.sh
+ANSIBLE_CONFIG=provision/ansible/ansible.cfg \
+  ansible-playbook -i provision/ansible/inventory.ini provision/ansible/playbook.yml --tags casks
 ```
 
-You’ll be prompted for your password when `sudo` is required (e.g., setting hostname).
+Available tags: `formulae`, `casks`, `upgrade`.
 
 ---
 
-## 📄 Logs
+## 🐚 Shell configuration
 
-Every run generates a timestamped log file in the `logs/` directory, for example:
+The dotfiles are **symlinked**, not copied. Editing `~/.zshrc` edits `dotfiles/.zshrc` in this repo, so you can commit the change and pull it on your other Macs.
 
-```
-logs/provision_20251110_145302.log
-```
+| File | Loaded by | Contains |
+|---|---|---|
+| `~/.zprofile` | Login shells | Homebrew `shellenv`, PATH (`~/.local/bin`, Antigravity), `PYENV_ROOT` / `NVM_DIR` / `SDKMAN_DIR`, then `~/.zprofile.local` |
+| `~/.zshrc` | Interactive shells | Completion, aliases, version managers, git account switching, login banner, then `~/.zshrc.local`, zsh-syntax-highlighting, SDKMAN |
+| `~/.zprofile.local` | `.zprofile` | Your machine-specific exports (**untracked**) |
+| `~/.zshrc.local` | `.zshrc` | Your personal interactive config (**untracked**) |
 
-This file captures **everything** the script outputs, making it perfect for troubleshooting or audit purposes.
+**Aliases and functions**
 
----
-
-## 🧹 Post-Setup
-
-After the setup completes:
-
-- Restart your terminal **or** run:
-  ```bash
-  source ~/.zprofile
-  ```
-- Verify your hostname:
-  ```bash
-  scutil --get HostName
-  ```
-- Test Ansible:
-  ```bash
-  ansible --version
-  ```
+| Command | Does |
+|---|---|
+| `ll` / `la` | Long listing / long listing including hidden files |
+| `sf` / `hf` | Show / hide hidden files in Finder |
+| `brewery` | `brew update && brew upgrade && brew cleanup` |
+| `brew-upgrade` | Upgrade all casks, including apps that update themselves |
+| `docker-reset` | Deletes **all** Docker containers, images, networks and volumes (asks first) |
+| `token-set` / `token-rm` | Store / delete a token in the Keychain |
+| `gitlab-use` / `github-use` | Switch the active GitLab / GitHub account |
 
 ---
 
-## ⚠️ Notes & Best Practices
+## 🔐 Git hosting accounts and tokens
 
-- Always review and customize the scripts under `provision/shell/` before running them in production.
-- The hostname (`aries-macbook` by default) can be changed in `provision/shell/set_hostname.sh`.
-- If you want to extend the setup, simply add new shell scripts or Ansible roles.
+Tokens are **never** saved in a file. They live in the macOS Keychain and are read only when you switch accounts.
+
+| Piece | Where | Tracked in git? |
+|---|---|---|
+| `token-set`, `gitlab-use`, `github-use` functions | `dotfiles/.zshrc` | ✅ yes |
+| Account → host mapping (`GITLAB_HOSTS`, `GITHUB_HOSTS`) | `~/.zshrc.local` | ❌ no |
+| Tokens | macOS Keychain (`<provider>-token:<account>`) | ❌ no |
+
+```bash
+token-set gitlab work       # store (asks for the token; never in history or argv)
+gitlab-use work             # export GITLAB_TOKEN, GITLAB_HOST, GITLAB_ACCOUNT
+gitlab-use                  # list accounts and show the active one
+token-rm gitlab work        # delete the stored token
+```
+
+`github-use` works the same way and exports `GITHUB_TOKEN`, `GITHUB_HOST` and `GITHUB_ACCOUNT`. Account names tab-complete.
+You can also view or edit stored tokens in the **Keychain Access** app (search for `-token:`).
 
 ---
 
-## 🧩 Customization Ideas
+## 🔄 Keeping things up to date
 
-- Add a **brew bundle** (`Brewfile`) for bulk package installs.
-- Extend the **Ansible playbook** for developer tools, dotfiles, or configs.
-- Add **post-install hooks** for SSH keys, VS Code extensions, etc.
+| Task | Command |
+|---|---|
+| Upgrade all formulae and casks | `make upgrade` (or `brewery` + `brew-upgrade` from any shell) |
+| Pull config changes from another Mac | `git pull && ./setup.sh --skip-hostname` |
+| See what's missing on this Mac | `make check` |
+| Clean up old versions | `brew cleanup` |
+
+**Setting up a second Mac:** follow the [step-by-step setup](#-step-by-step-setup). Your dotfiles and package list come from git. Recreate `~/.zprofile.local` and `~/.zshrc.local`, and run `token-set` again, because Keychain items don't sync between Macs.
 
 ---
 
-## 🏁 Example Output
+## 🛠 Troubleshooting
 
-Example of the colorized terminal feedback:
+| Problem | Fix |
+|---|---|
+| `git: command not found` on a new Mac | Run `xcode-select --install` first ([Step 1](#step-1-install-the-xcode-command-line-tools)). |
+| `brew: command not found` right after install | Open a new terminal, or run `eval "$(/opt/homebrew/bin/brew shellenv)"`. |
+| A cask fails with "No Cask with this name" or "disabled" | It was renamed or removed upstream. Run `brew info --cask <name>` and update `vars/packages.yml`. |
+| A cask fails on a security prompt | Approve it in System Settings → Privacy & Security, then run `./setup.sh --only playbook`. |
+| Playbook fails on one package and stops | Check the newest file in `logs/`. Fix or remove the package, then run the playbook step again. Packages already installed are skipped. |
+| `gitlab-use`: "No token in the Keychain" | Run `token-set gitlab <account>`. |
+| `gitlab-use`: "Unknown account" | Add it to `GITLAB_HOSTS` in `~/.zshrc.local` and open a new shell. |
+| Keychain keeps asking for permission | Click **Always Allow** when asked. |
+| My old shell config disappeared | It was moved to `~/.zshrc.bak.<timestamp>` / `~/.zprofile.bak.<timestamp>`. |
+| Shell starts slowly | Run `time zsh -i -c exit`. Try `SHOW_BANNER=0` in `~/.zprofile.local`, since the banner does a quick network check. |
+| Undo the dotfile links | `rm ~/.zshrc ~/.zprofile` and rename your `.bak.<timestamp>` files back. |
 
+---
+
+## 🧪 Development
+
+```bash
+make deps     # install shellcheck + ansible-lint
+make lint     # run all checks (same as CI)
+make check    # playbook dry run against this Mac
 ```
-========== Installing Homebrew ==========
-ℹ️  Homebrew not found. Installing Homebrew...
-✅ Homebrew installed successfully.
 
-========== Running Ansible playbook ==========
-✅ Ansible playbook executed successfully.
+CI (`.github/workflows/lint.yml`) runs shellcheck and zsh syntax checks on Ubuntu, and ansible-lint plus a playbook syntax check on macOS, for every push to `master` and every pull request.
 
-✅ Your macOS environment has been configured successfully!
-ℹ️  Log file saved to: logs/provision_20251110_145302.log
-```
+Conventions:
+
+- Shell scripts use `#!/usr/bin/env bash` and `set -euo pipefail`, and source `lib/common.sh` for logging (`info`, `success`, `warn`, `error`, `die`).
+- Every step must be idempotent: check before changing anything.
+- Never commit secrets. `*.local` is git-ignored for this reason.
+
+---
+
+## 📄 License
+
+[MIT](LICENSE)

@@ -1,0 +1,15 @@
+# ~/.zshrc.local: private interactive config. NOT tracked in git.
+# Created from dotfiles/.zshrc.local.example by provision/shell/link_dotfiles.sh.
+#
+# Never put tokens here. Store them in the Keychain with `token-set` (defined in ~/.zshrc).
+
+# Git hosting accounts: name -> host. Then run once per account:
+#   token-set gitlab <name>      token-set github <name>
+# and switch with gitlab-use <name> / github-use <name>.
+GITLAB_HOSTS=(
+  # work      "https://gitlab.com"
+)
+
+GITHUB_HOSTS=(
+  # personal  "https://github.com"
+)

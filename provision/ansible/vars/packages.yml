@@ -1,0 +1,73 @@
+---
+# Single source of truth for everything installed with Homebrew.
+# Check a name before adding it:  brew info --cask <name>  /  brew info <name>
+
+brew_cask_packages:
+  # Browsers
+  - firefox
+  - google-chrome
+  - tor-browser
+  # Editors & IDEs
+  - intellij-idea
+  - sublime-text
+  - visual-studio-code
+  # Git clients
+  - gitkraken
+  - sourcetree
+  # Dev tools & databases
+  - dbeaver-community
+  - docker-desktop
+  - offset-explorer
+  - postman
+  - studio-3t
+  - transmit
+  # Virtualization
+  - vagrant
+  - virtualbox
+  # Security & VPN
+  - gpg-suite
+  - keepassxc
+  - lastpass
+  - protonvpn
+  # Cloud storage
+  - box-drive
+  - google-drive
+  # Productivity & utilities
+  - adobe-acrobat-reader
+  - alfred
+  - appcleaner
+  - calibre
+  - iterm2
+  - keka
+  - microsoft-office
+  - microsoft-teams
+  # Media
+  - spotify
+  - vlc
+
+brew_packages:
+  # Core CLI
+  - curl
+  - git
+  - git-lfs
+  - grc
+  - jq
+  - openssl
+  - ssh-copy-id
+  - tree
+  - wget
+  # Cloud & automation
+  - ansible
+  - awscli
+  # Language version managers
+  - jenv
+  - nvm
+  - pyenv
+  - pyenv-virtualenv
+  - python
+  - rbenv
+  - ruby-build
+  # Shell
+  - bash            # modern bash (macOS ships 3.2); required by the SDKMAN installer
+  - zsh
+  - zsh-syntax-highlighting

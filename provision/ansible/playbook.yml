@@ -1,97 +1,87 @@
-- name: macOS setup
+---
+- name: Provision macOS workstation
   hosts: localhost
+  connection: local
+  gather_facts: false
   become: false
+
+  vars_files:
+    - vars/packages.yml
+
   vars:
+    # Set to true (or pass -e upgrade_homebrew_packages=true) to upgrade everything.
     upgrade_homebrew_packages: false
-    brew_cask_packages:
-      - adobe-acrobat-reader
-      - alfred
-      - appcleaner
-      - box-drive
-      - calibre
-      - dbeaver-community
-      - docker
-      - firefox
-      - gitkraken
-      - google-chrome
-      - google-drive
-      - gpg-suite
-      - intellij-idea-ce
-      - iterm2
-      - keepassx
-      - keka
-      - lastpass
-      - microsoft-office
-      - microsoft-teams
-      - offset-explorer
-      - openconnect-gui
-      - postman
-      - protonvpn
-      - robo-3t
-      - sourcetree
-      - spotify
-      - sublime-text
-      - tor-browser
-      - transmit
-      - vagrant
-      - vagrant-manager
-      - virtualbox
-      - virtualbox-extension-pack
-      - visual-studio-code
-      - vlc
-    brew_packages:
-      - ansible
-      - awscli
-      - curl
-      - git
-      - git-lfs
-      - jenv
-      - jq
-      - nvm
-      - openssl
-      - pyenv
-      - pyenv-virtualenv
-      - python
-      - rbenv
-      - ruby-build
-      - ssh-copy-id
-      - tree
-      - wget
-      - zsh
-      - zsh-syntax-highlighting
 
   pre_tasks:
-    - name: Check if Homebrew is installed
-      stat:
-        path: /opt/homebrew/bin/brew
-      register: homebrew_check
+    - name: Locate Homebrew
+      ansible.builtin.shell: |
+        set -o pipefail
+        for b in /opt/homebrew/bin/brew /usr/local/bin/brew; do
+          if [ -x "$b" ]; then echo "$b"; exit 0; fi
+        done
+        exit 1
+      args:
+        executable: /bin/bash
+      register: brew_bin
+      check_mode: false
+      changed_when: false
+      failed_when: brew_bin.rc != 0
+      tags: [always]
 
-    - name: Fail if Homebrew is not installed
-      fail:
-        msg: Homebrew is missing... Install from http://brew.sh/
-      when: not homebrew_check.stat.exists
+    - name: Put Homebrew on PATH for this play
+      ansible.builtin.set_fact:
+        homebrew_path: "{{ brew_bin.stdout | dirname }}"
+      tags: [always]
+
+  environment:
+    PATH: "{{ homebrew_path | default('/opt/homebrew/bin') }}:/usr/bin:/bin:/usr/sbin:/sbin"
+    HOMEBREW_NO_ENV_HINTS: "1"
 
   tasks:
     - name: Update Homebrew
-      homebrew:
+      community.general.homebrew:
         update_homebrew: true
-      when: homebrew_check.stat.exists
+        path: "{{ homebrew_path }}"
+      tags: [formulae, casks]
 
-    - name: Upgrade Homebrew packages
-      homebrew:
-        upgrade_all: "{{ upgrade_homebrew_packages }}"
-      register: result
-      until: result is successful
-      when: homebrew_check.stat.exists
+    - name: Upgrade all Homebrew packages
+      community.general.homebrew:
+        upgrade_all: true
+        path: "{{ homebrew_path }}"
+      when: upgrade_homebrew_packages | bool
+      register: brew_upgrade
+      until: brew_upgrade is succeeded
+      retries: 3
+      delay: 10
+      tags: [formulae, upgrade]
 
-    - name: Install or upgrade Homebrew cask packages
-      homebrew_cask:
-        name: "{{ item }}"
-        state: latest
-      loop: "{{ brew_cask_packages }}"
+    - name: Install Homebrew formulae
+      community.general.homebrew:
+        name: "{{ brew_packages }}"
+        state: present
+        path: "{{ homebrew_path }}"
+      register: brew_formulae
+      until: brew_formulae is succeeded
+      retries: 3
+      delay: 10
+      tags: [formulae]
 
-    - name: Install or upgrade Homebrew packages
-      homebrew:
-        name: "{{ item }}"
-        state: latest
-      loop: "{{ brew_packages }}"
+    - name: Install Homebrew casks
+      community.general.homebrew_cask:
+        name: "{{ brew_cask_packages }}"
+        state: present
+        path: "{{ homebrew_path }}"
+        greedy: "{{ upgrade_homebrew_packages | bool }}"
+      register: brew_casks
+      until: brew_casks is succeeded
+      retries: 3
+      delay: 10
+      tags: [casks]
+
+    - name: Upgrade casks (including auto-updating apps)
+      community.general.homebrew_cask:
+        upgrade_all: true
+        greedy: true
+        path: "{{ homebrew_path }}"
+      when: upgrade_homebrew_packages | bool
+      tags: [casks, upgrade]

@@ -1,43 +1,34 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Installs Xcode Command Line Tools and Homebrew, then updates Homebrew.
 set -euo pipefail
+# shellcheck source=../../lib/common.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/../../lib/common.sh"
 
-# ========== Color Codes ==========
-NONE='\033[0m'
-RED='\033[1;31m'
-GREEN='\033[1;32m'
-YELLOW='\033[1;33m'
-PURPLE='\033[1;35m'
-CYAN='\033[1;36m'
-WHITE='\033[1;37m'
-BOLD='\033[1m'
-UNDERLINE='\033[4m'
+require_macos
 
-# ========== Helper Functions ==========
-info()    { echo -e "${CYAN}ℹ️  $1${NONE}"; }
-success() { echo -e "${GREEN}✅ $1${NONE}"; }
-warn()    { echo -e "${YELLOW}⚠️  $1${NONE}"; }
-error()   { echo -e "${RED}❌ $1${NONE}"; }
-
-# ========== Homebrew Installation ==========
-if ! command -v brew &>/dev/null; then
-  info "Homebrew not found. Installing Homebrew..."
-  /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || {
-    error "Homebrew installation failed!"
-    exit 1
-  }
-  success "Homebrew installed successfully."
+# ========== Xcode Command Line Tools ==========
+if xcode-select -p >/dev/null 2>&1; then
+  success "Xcode Command Line Tools already installed."
 else
-  success "You already have Homebrew installed."
+  info "Installing Xcode Command Line Tools (a system dialog will appear)..."
+  xcode-select --install || true
+  info "Waiting for the Command Line Tools installation to finish..."
+  until xcode-select -p >/dev/null 2>&1; do sleep 10; done
+  success "Xcode Command Line Tools installed."
 fi
 
-# ========== Brew Update ==========
-info "Updating Homebrew formulas..."
-if brew update; then
-  success "Brew formulas updated successfully."
+# ========== Homebrew ==========
+if ensure_brew_on_path; then
+  success "Homebrew already installed at $(brew --prefix)."
 else
-  error "Brew update failed!"
-  exit 1
+  info "Installing Homebrew..."
+  NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" \
+    || die "Homebrew installation failed."
+  ensure_brew_on_path || die "Homebrew installed but 'brew' could not be found."
+  success "Homebrew installed at $(brew --prefix)."
 fi
 
-# ========== Completion Message ==========
-success "Setup complete! 🍺"
+# ========== Update ==========
+info "Updating Homebrew..."
+brew update || die "brew update failed."
+success "Homebrew is up to date. 🍺"
