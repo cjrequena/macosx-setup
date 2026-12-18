@@ -428,6 +428,49 @@ acme-use personal           # export ACME_TOKEN, ACME_ACCOUNT (and ACME_HOST if 
 Without a `<PROVIDER>_HOSTS` entry, `<provider>-use <account>` still works if the token exists. It exports the token and account but no host.
 You can also view or edit stored tokens in the **Keychain Access** app (search for `-token:`).
 
+### Working with the Keychain (`security`)
+
+[`security`](https://ss64.com/mac/security.html) is the built-in macOS command-line tool for the Keychain. `token-set`, `token-rm` and `<provider>-use` call it for you, but it's handy for checking or fixing things by hand.
+
+Each token is a **generic password** in your **login** keychain:
+
+| Field | Flag | Value used by this repo |
+|---|---|---|
+| Account | `-a` | your macOS user (`$USER`) |
+| Service | `-s` | `<provider>-token:<account>`, e.g. `gitlab-token:work` |
+| Label | `-l` | `<provider> token (<account>)` (the name shown in Keychain Access) |
+| Password | `-w` | the token |
+
+**Useful commands**
+
+```bash
+# List every token stored by this repo (names only, never values)
+security dump-keychain | grep -oE '"svce"<blob>="[a-z][a-z0-9_]*-token:[^"]*"' | cut -d'"' -f4 | sort
+
+# Check one exists (shows attributes, NOT the token)
+security find-generic-password -a "$USER" -s "gitlab-token:work"
+
+# Add or replace a token: -U updates if it exists; -w last = prompt, so it stays out of history
+security add-generic-password -U -a "$USER" -s "gitlab-token:work" -l "gitlab token (work)" -w
+
+# Delete a token
+security delete-generic-password -a "$USER" -s "gitlab-token:work"
+
+# Print the token itself (careful: it ends up on screen and in your scrollback)
+security find-generic-password -a "$USER" -s "gitlab-token:work" -w
+```
+
+**Check that a token actually works.** These call the API and print only your username:
+
+```bash
+gitlab-use work   && curl -s -H "PRIVATE-TOKEN: $GITLAB_TOKEN" "$GITLAB_HOST/api/v4/user" | jq -r '.username // .message'
+github-use personal && curl -s -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user | jq -r '.login // .message'
+```
+
+`401 Unauthorized` means the token is wrong, expired or revoked. Store a new one with `token-set`.
+
+> ⚠️ Never pass the token as a value after `-w` (`-w glpat-…`). It would be saved in your shell history and be visible to other processes. Keychain items stay on this Mac: they don't sync to other Macs or go into git.
+
 ---
 
 ## ☁️ AWS profiles
