@@ -19,7 +19,9 @@ alias brewery='brew update && brew upgrade && brew cleanup'
 alias brew-upgrade='brew upgrade --cask --greedy'
 
 # Removes ALL containers, images, networks and volumes. Asks first.
-docker-reset() {
+# (`function` keyword + unalias: safe to re-source over an old alias of the same name)
+unalias docker-reset 2>/dev/null
+function docker-reset {
   read -q "?This deletes ALL Docker containers, images, networks and volumes. Continue? [y/N] " || { echo; return 1; }
   echo
   local ids
