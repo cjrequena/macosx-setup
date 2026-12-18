@@ -1,8 +1,9 @@
 # ~/.zprofile.local: machine-specific login environment. NOT tracked in git.
 # Created from dotfiles/.zprofile.local.example by provision/shell/link_dotfiles.sh.
 
-# Default AWS profile
+# Default AWS profile for new shells (switch later with aws-use <profile>)
 # export AWS_PROFILE=my-profile
+# SHOW_AWS_PROMPT=0   # hide the aws:<profile> right prompt
 
 # Name used by the login banner (defaults to $USER)
 # export GREETING_NAME="Your Name"

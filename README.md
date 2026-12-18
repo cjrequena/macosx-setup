@@ -22,10 +22,11 @@ Tested on **macOS 26 (Apple Silicon)**. Intel Macs work too (Homebrew under `/us
 4. [Project structure](#-project-structure)
 5. [Managing packages](#-managing-packages)
 6. [Shell configuration](#-shell-configuration)
-7. [Git hosting accounts and tokens](#-git-hosting-accounts-and-tokens)
-8. [Keeping things up to date](#-keeping-things-up-to-date)
-9. [Troubleshooting](#-troubleshooting)
-10. [Development](#-development)
+7. [Accounts and tokens](#-accounts-and-tokens)
+8. [AWS profiles](#-aws-profiles)
+9. [Keeping things up to date](#-keeping-things-up-to-date)
+10. [Troubleshooting](#-troubleshooting)
+11. [Development](#-development)
 
 ---
 
@@ -134,12 +135,12 @@ The first `dotfiles` run created two **untracked** files from templates. Edit th
 **`~/.zprofile.local`**: environment values specific to this machine:
 
 ```zsh
-export AWS_PROFILE=my-profile
+export AWS_PROFILE=my-profile  # default AWS profile for new shells
 export GREETING_NAME="Your Name"
 # export SHOW_BANNER=0        # turn off the login banner
 ```
 
-**`~/.zshrc.local`**: personal interactive config, such as your git hosting accounts:
+**`~/.zshrc.local`**: personal interactive config, such as your token accounts:
 
 ```zsh
 GITLAB_HOSTS=(
@@ -148,17 +149,24 @@ GITLAB_HOSTS=(
 GITHUB_HOSTS=(
   personal  "https://github.com"
 )
+
+# Any other service (optional): see "Accounts and tokens" below
+token-provider acme
+ACME_HOSTS=(
+  personal  "https://acme.example.com"
+)
 ```
 
 If you had a previous `~/.zshrc`, look in `~/.zshrc.bak.<timestamp>` and move anything you still need into `~/.zshrc.local`. **Don't copy tokens.** Store them in the Keychain instead (next step).
 
 ### Step 8: Store your tokens in the Keychain
 
-For each account in `GITLAB_HOSTS` / `GITHUB_HOSTS`, run this once. It asks you to paste the token and stores it in the macOS Keychain:
+For each account, run this once. It asks you to paste the token and stores it in the macOS Keychain:
 
 ```bash
 token-set gitlab work
 token-set github personal
+token-set acme personal
 ```
 
 Then switch accounts whenever you need to:
@@ -166,12 +174,15 @@ Then switch accounts whenever you need to:
 ```bash
 gitlab-use work       # exports GITLAB_TOKEN / GITLAB_HOST
 github-use            # with no argument: lists accounts and shows the active one
+acme-use personal     # exports ACME_TOKEN / ACME_HOST
 ```
 
 The first time a token is read, macOS may ask to allow access. Choose **Always Allow**.
-More details are in [Git hosting accounts and tokens](#-git-hosting-accounts-and-tokens).
+More details are in [Accounts and tokens](#-accounts-and-tokens).
 
 > 🔐 Once everything works, delete any `~/.zshrc.bak.*` file that contains tokens in plain text.
+
+**AWS:** profiles come from `~/.aws/config` (create them with `aws configure sso`). Switch with `aws-use <profile>`. See [AWS profiles](#-aws-profiles).
 
 ### Step 9: Set up language runtimes
 
@@ -375,18 +386,20 @@ The dotfiles are **symlinked**, not copied. Editing `~/.zshrc` edits `dotfiles/.
 | `brew-upgrade` | Upgrade all casks, including apps that update themselves |
 | `docker-reset` | Deletes **all** Docker containers, images, networks and volumes (asks first) |
 | `token-set` / `token-rm` | Store / delete a token in the Keychain |
-| `gitlab-use` / `github-use` | Switch the active GitLab / GitHub account |
+| `token-provider <name>` | Register a token provider, creating `<name>-use` |
+| `gitlab-use` / `github-use` / `<name>-use` | Switch the active account for a provider |
+| `aws-use [profile]` / `aws-off` | Switch / clear `AWS_PROFILE` (logs in to SSO if needed) |
 
 ---
 
-## 🔐 Git hosting accounts and tokens
+## 🔐 Accounts and tokens
 
 Tokens are **never** saved in a file. They live in the macOS Keychain and are read only when you switch accounts.
 
 | Piece | Where | Tracked in git? |
 |---|---|---|
-| `token-set`, `gitlab-use`, `github-use` functions | `dotfiles/.zshrc` | ✅ yes |
-| Account → host mapping (`GITLAB_HOSTS`, `GITHUB_HOSTS`) | `~/.zshrc.local` | ❌ no |
+| `token-provider`, `token-set`, `token-rm`, `<provider>-use` functions | `dotfiles/.zshrc` | ✅ yes |
+| Extra providers (`token-provider acme`) and account → host maps (`GITLAB_HOSTS`, `ACME_HOSTS`, …) | `~/.zshrc.local` | ❌ no |
 | Tokens | macOS Keychain (`<provider>-token:<account>`) | ❌ no |
 
 ```bash
@@ -397,7 +410,49 @@ token-rm gitlab work        # delete the stored token
 ```
 
 `github-use` works the same way and exports `GITHUB_TOKEN`, `GITHUB_HOST` and `GITHUB_ACCOUNT`. Account names tab-complete.
+
+**Adding another provider.** `gitlab` and `github` are built in. For anything else, e.g. an `ACME_TOKEN`, add this to `~/.zshrc.local`:
+
+```zsh
+token-provider acme                              # creates acme-use (lowercase letters, digits, _)
+ACME_HOSTS=(personal "https://acme.example.com") # optional: also export ACME_HOST
+```
+
+Open a new shell, then:
+
+```bash
+token-set acme personal     # store the token
+acme-use personal           # export ACME_TOKEN, ACME_ACCOUNT (and ACME_HOST if mapped)
+```
+
+Without a `<PROVIDER>_HOSTS` entry, `<provider>-use <account>` still works if the token exists. It exports the token and account but no host.
 You can also view or edit stored tokens in the **Keychain Access** app (search for `-token:`).
+
+---
+
+## ☁️ AWS profiles
+
+AWS profiles live in `~/.aws/config` (not in this repo), and `AWS_PROFILE` picks the active one. Prefer IAM Identity Center (SSO) profiles: the CLI caches short-lived tokens in `~/.aws/sso/cache`, so there are no long-lived keys on disk.
+
+| Piece | Where | Tracked in git? |
+|---|---|---|
+| `aws-use`, `aws-off`, prompt indicator | `dotfiles/.zshrc` | ✅ yes |
+| Default profile (`export AWS_PROFILE=…`) | `~/.zprofile.local` | ❌ no |
+| Profiles and SSO settings | `~/.aws/config` | ❌ no |
+
+```bash
+aws-use                     # list profiles, * marks the active one
+aws-use my-prod             # switch (tab-completes); runs `aws sso login` only if the session expired
+aws-off                     # unset AWS_PROFILE
+aws s3 ls --profile other   # one-off command without switching
+AWS_PROFILE=other terraform plan
+```
+
+The right side of the prompt shows the active profile: yellow `aws:<profile>`, or **red** when the name contains `prod`. Set `SHOW_AWS_PROMPT=0` in `~/.zprofile.local` to hide it.
+
+**Fewer logins:** if your profiles share one `[sso-session <name>]` block in `~/.aws/config`, a single `aws sso login` covers all of them. Older configs repeat `sso_start_url` in every profile. Run `aws configure sso` to switch to the shared format.
+
+**Static keys:** if a service only gives you access keys, don't put them in `~/.aws/credentials` in plain text. Use [`aws-vault`](https://github.com/99designs/aws-vault), or a `credential_process` that reads them from the Keychain.
 
 ---
 
@@ -423,8 +478,11 @@ You can also view or edit stored tokens in the **Keychain Access** app (search f
 | A cask fails with "No Cask with this name" or "disabled" | It was renamed or removed upstream. Run `brew info --cask <name>` and update `vars/packages.yml`. |
 | A cask fails on a security prompt | Approve it in System Settings → Privacy & Security, then run `./setup.sh --only playbook`. |
 | Playbook fails on one package and stops | Check the newest file in `logs/`. Fix or remove the package, then run the playbook step again. Packages already installed are skipped. |
-| `gitlab-use`: "No token in the Keychain" | Run `token-set gitlab <account>`. |
-| `gitlab-use`: "Unknown account" | Add it to `GITLAB_HOSTS` in `~/.zshrc.local` and open a new shell. |
+| `<provider>-use`: "No token in the Keychain" | Run `token-set <provider> <account>`. |
+| `acme-use: command not found` | Add `token-provider acme` to `~/.zshrc.local` and open a new shell. |
+| `<provider>-use` shows no host | Add the account to `<PROVIDER>_HOSTS` in `~/.zshrc.local`. |
+| `aws-use`: "Unknown AWS profile" | Check `aws configure list-profiles`. Add the profile with `aws configure sso`. |
+| AWS commands fail with an expired token | Run `aws sso login` (or `aws-use <profile>` again). |
 | Keychain keeps asking for permission | Click **Always Allow** when asked. |
 | My old shell config disappeared | It was moved to `~/.zshrc.bak.<timestamp>` / `~/.zprofile.bak.<timestamp>`. |
 | Shell starts slowly | Run `time zsh -i -c exit`. Try `SHOW_BANNER=0` in `~/.zprofile.local`, since the banner does a quick network check. |

@@ -94,68 +94,150 @@ fi
 unfunction _login_banner
 
 # =====================================================================================================
-# git hosting accounts: tokens live in the macOS Keychain, never in a file.
-#   1. Map accounts to hosts in ~/.zshrc.local:  GITLAB_HOSTS=(work https://gitlab.com)
-#   2. Store each token once:                     token-set gitlab work
-#   3. Switch:                                    gitlab-use work   (no args: list accounts)
-#   Same for GitHub with GITHUB_HOSTS / token-set github <account> / github-use.
+# tokens & accounts: tokens live in the macOS Keychain, never in a file.
+#   1. Register a provider (gitlab and github are built in):  token-provider acme
+#   2. Optionally map accounts to hosts in ~/.zshrc.local:    ACME_HOSTS=(personal https://acme.example.com)
+#   3. Store each token once:                                  token-set acme personal
+#   4. Switch:                                                 acme-use personal   (no args: list accounts)
+#   <provider>-use exports <PROVIDER>_TOKEN, <PROVIDER>_ACCOUNT and, if mapped, <PROVIDER>_HOST.
 # =====================================================================================================
-typeset -gA GITLAB_HOSTS GITHUB_HOSTS
 
-# token-set <gitlab|github> <account>: prompts for the token and stores it in the Keychain.
-token-set() {
-  local provider="$1" account="$2"
-  if [[ "$provider" != (gitlab|github) || -z "$account" ]]; then
-    echo "Usage: token-set <gitlab|github> <account>" >&2; return 1
-  fi
-  # -w as the last option makes `security` prompt, so the token never appears in argv or history.
-  security add-generic-password -U -a "$USER" -s "${provider}-token:${account}" \
-    -l "${provider} token (${account})" -w
+# Provider names become variable names (ACME_TOKEN), so keep them to [a-z][a-z0-9_]*.
+_token_valid_provider() {
+  [[ "$1" =~ '^[a-z][a-z0-9_]*$' ]] && return 0
+  echo "Invalid provider '$1': use lowercase letters, digits and '_' (e.g. acme, my_corp)." >&2
+  return 1
 }
 
-# token-rm <gitlab|github> <account>: deletes a stored token.
+# token-provider <name>...: defines <name>-use (with completion) and the <NAME>_HOSTS map.
+token-provider() {
+  (( $# )) || { echo "Usage: token-provider <name>..." >&2; return 1; }
+  local p hosts_var
+  for p in "$@"; do
+    _token_valid_provider "$p" || return 1
+    hosts_var="${(U)p}_HOSTS"
+    if [[ "${(Pt)hosts_var}" == array* ]]; then
+      # <NAME>_HOSTS was assigned before registering: convert the plain array to a map.
+      local -a pairs=("${(@P)hosts_var}")
+      unset "$hosts_var"
+      typeset -gA "$hosts_var"
+      set -A "$hosts_var" "${pairs[@]}"
+    elif [[ "${(Pt)hosts_var}" != association* ]]; then
+      typeset -gA "$hosts_var"
+    fi
+    functions[${p}-use]="_token_use ${p} \"\$1\""
+    (( $+functions[compdef] )) && compdef _token_use_complete "${p}-use"
+  done
+}
+
+# token-set <provider> <account>: prompts for the token and stores it in the Keychain.
+token-set() {
+  local provider="$1" account="$2"
+  if [[ -z "$provider" || -z "$account" ]]; then
+    echo "Usage: token-set <provider> <account>   (e.g. token-set gitlab work)" >&2; return 1
+  fi
+  _token_valid_provider "$provider" || return 1
+  # -w as the last option makes `security` prompt, so the token never appears in argv or history.
+  security add-generic-password -U -a "$USER" -s "${provider}-token:${account}" \
+    -l "${provider} token (${account})" -w || return 1
+  (( $+functions[${provider}-use] )) || echo "Tip: add 'token-provider ${provider}' to ~/.zshrc.local to get ${provider}-use."
+}
+
+# token-rm <provider> <account>: deletes a stored token.
 token-rm() {
+  if [[ -z "$1" || -z "$2" ]]; then
+    echo "Usage: token-rm <provider> <account>" >&2; return 1
+  fi
   security delete-generic-password -a "$USER" -s "${1}-token:${2}" >/dev/null \
     && echo "Removed ${1} token for '${2}'."
 }
 
-_git_account_use() {
+_token_use() {
   local provider="$1" account="$2" upper="${(U)1}"
   local hosts_var="${upper}_HOSTS"
   local token_var="${upper}_TOKEN" host_var="${upper}_HOST" account_var="${upper}_ACCOUNT"
 
   if [[ -z "$account" ]]; then
     local -a names=(${(kP)hosts_var})
-    echo "${provider} accounts: ${names[*]:-<none, set ${hosts_var} in ~/.zshrc.local>}"
+    echo "${provider} accounts: ${names[*]:-<none mapped; set ${hosts_var} in ~/.zshrc.local>}"
     echo "Active: ${(P)account_var:-none}"
     return 0
   fi
 
   local key="${hosts_var}[${account}]"
   local host="${(P)key}"
-  if [[ -z "$host" ]]; then
-    echo "Unknown ${provider} account: ${account} (known: ${(kP)hosts_var})" >&2; return 1
-  fi
 
   local token
   if ! token="$(security find-generic-password -a "$USER" -s "${provider}-token:${account}" -w 2>/dev/null)"; then
     echo "No token in the Keychain for ${provider}/${account}. Run: token-set ${provider} ${account}" >&2; return 1
   fi
 
-  export "${token_var}=${token}" "${host_var}=${host}" "${account_var}=${account}"
-  echo "${provider} account: ${account} (${host})"
+  export "${token_var}=${token}" "${account_var}=${account}"
+  if [[ -n "$host" ]]; then
+    export "${host_var}=${host}"
+    echo "${provider} account: ${account} (${host})"
+  else
+    unset "$host_var"
+    echo "${provider} account: ${account}"
+  fi
 }
 
-gitlab-use() { _git_account_use gitlab "$1"; }
-github-use() { _git_account_use github "$1"; }
+# Completes account names for any <provider>-use command from its <PROVIDER>_HOSTS map.
+_token_use_complete() {
+  local hosts_var="${(U)${words[1]%-use}}_HOSTS"
+  compadd -- ${(kP)hosts_var}
+}
 
-_gitlab_use_complete() { compadd -- ${(k)GITLAB_HOSTS}; }
-_github_use_complete() { compadd -- ${(k)GITHUB_HOSTS}; }
-compdef _gitlab_use_complete gitlab-use
-compdef _github_use_complete github-use
+token-provider gitlab github
 
 # =====================================================================================================
-# local overrides (account mappings, personal functions). See dotfiles/.zshrc.local.example
+# AWS profiles: profiles live in ~/.aws/config; AWS_PROFILE picks the active one.
+#   Default profile: export AWS_PROFILE=... in ~/.zprofile.local
+#   aws-use <profile>   switch (runs `aws sso login` only if the SSO session is missing/expired)
+#   aws-use             list profiles (* = active)
+#   aws-off             unset AWS_PROFILE
+# =====================================================================================================
+aws-use() {
+  command -v aws >/dev/null || { echo "aws CLI not installed (brew install awscli)" >&2; return 1; }
+  local profiles
+  profiles="$(aws configure list-profiles 2>/dev/null)"
+
+  if [[ -z "$1" ]]; then
+    awk -v a="${AWS_PROFILE:-default}" '{ print ($0 == a ? $0 " *" : $0) }' <<< "$profiles"
+    return 0
+  fi
+
+  if ! grep -qxF -- "$1" <<< "$profiles"; then
+    echo "Unknown AWS profile: $1 (see: aws-use)" >&2; return 1
+  fi
+  export AWS_PROFILE="$1"
+
+  # Only SSO profiles can log in here; static-key profiles are used as is.
+  if [[ -n "$(aws configure get sso_session 2>/dev/null)$(aws configure get sso_start_url 2>/dev/null)" ]]; then
+    aws sts get-caller-identity >/dev/null 2>&1 || aws sso login || return 1
+  fi
+  echo "AWS profile: $AWS_PROFILE"
+}
+
+aws-off() { unset AWS_PROFILE; echo "AWS_PROFILE cleared"; }
+
+_aws_use_complete() { compadd -- ${(f)"$(aws configure list-profiles 2>/dev/null)"}; }
+compdef _aws_use_complete aws-use
+
+# Right prompt shows the active profile, in red when it looks like production.
+# Set SHOW_AWS_PROMPT=0 in ~/.zprofile.local to disable, or set your own RPROMPT in ~/.zshrc.local.
+if [[ "${SHOW_AWS_PROMPT:-1}" == 1 ]]; then
+  setopt prompt_subst
+  _aws_prompt() {
+    [[ -n "${AWS_PROFILE:-}" ]] || return
+    if [[ "$AWS_PROFILE" == *prod* ]]; then print -n "%F{red}aws:${AWS_PROFILE}%f"
+    else print -n "%F{yellow}aws:${AWS_PROFILE}%f"; fi
+  }
+  RPROMPT='$(_aws_prompt)'
+fi
+
+# =====================================================================================================
+# local overrides (token providers, account mappings, personal functions). See dotfiles/.zshrc.local.example
 # =====================================================================================================
 [[ -r "$HOME/.zshrc.local" ]] && source "$HOME/.zshrc.local"
 

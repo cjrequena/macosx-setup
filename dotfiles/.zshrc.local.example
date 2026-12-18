@@ -3,7 +3,7 @@
 #
 # Never put tokens here. Store them in the Keychain with `token-set` (defined in ~/.zshrc).
 
-# Git hosting accounts: name -> host. Then run once per account:
+# Token accounts: name -> host. gitlab and github are built in. Then run once per account:
 #   token-set gitlab <name>      token-set github <name>
 # and switch with gitlab-use <name> / github-use <name>.
 GITLAB_HOSTS=(
@@ -13,3 +13,10 @@ GITLAB_HOSTS=(
 GITHUB_HOSTS=(
   # personal  "https://github.com"
 )
+
+# Any other service: register it, map accounts (optional), then `token-set acme personal`.
+# `acme-use personal` exports ACME_TOKEN, ACME_ACCOUNT and (if mapped) ACME_HOST.
+# token-provider acme
+# ACME_HOSTS=(
+#   personal  "https://acme.example.com"
+# )
