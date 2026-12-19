@@ -226,17 +226,64 @@ aws-off() { unset AWS_PROFILE; echo "AWS_PROFILE cleared"; }
 _aws_use_complete() { compadd -- ${(f)"$(aws configure list-profiles 2>/dev/null)"}; }
 compdef _aws_use_complete aws-use
 
-# Right prompt shows the active profile, in red when it looks like production.
-# Set SHOW_AWS_PROMPT=0 in ~/.zprofile.local to disable, or set your own RPROMPT in ~/.zshrc.local.
-if [[ "${SHOW_AWS_PROMPT:-1}" == 1 ]]; then
-  setopt prompt_subst
-  _aws_prompt() {
-    [[ -n "${AWS_PROFILE:-}" ]] || return
-    if [[ "$AWS_PROFILE" == *prod* ]]; then print -n "%F{red}aws:${AWS_PROFILE}%f"
-    else print -n "%F{yellow}aws:${AWS_PROFILE}%f"; fi
-  }
-  RPROMPT='$(_aws_prompt)'
-fi
+# =====================================================================================================
+# right prompt: gitlab:<account> github:<account> aws:<profile>
+#   A segment appears only while its account/profile is active (gitlab-use, github-use, aws-use).
+#   gitlab is magenta, github blue, aws yellow (red when the profile name contains "prod").
+#   prompt-seg                    show which segments are on/off
+#   prompt-seg <segment> on|off   show/hide one (gitlab, github, aws, or all); no on|off toggles it
+#   Starting state: SHOW_GITLAB_PROMPT / SHOW_GITHUB_PROMPT / SHOW_AWS_PROMPT=0 in ~/.zprofile.local,
+#   or a prompt-seg call in ~/.zshrc.local. Set your own RPROMPT in ~/.zshrc.local to replace it all.
+# =====================================================================================================
+typeset -gA PROMPT_SEG=(
+  gitlab "${SHOW_GITLAB_PROMPT:-1}"
+  github "${SHOW_GITHUB_PROMPT:-1}"
+  aws    "${SHOW_AWS_PROMPT:-1}"
+)
+setopt prompt_subst
+
+_rprompt() {
+  local -a out
+  [[ "${PROMPT_SEG[gitlab]}" == 1 && -n "${GITLAB_ACCOUNT:-}" ]] && out+=("%F{magenta}gitlab:${GITLAB_ACCOUNT}%f")
+  [[ "${PROMPT_SEG[github]}" == 1 && -n "${GITHUB_ACCOUNT:-}" ]] && out+=("%F{blue}github:${GITHUB_ACCOUNT}%f")
+  if [[ "${PROMPT_SEG[aws]}" == 1 && -n "${AWS_PROFILE:-}" ]]; then
+    if [[ "$AWS_PROFILE" == *prod* ]]; then out+=("%F{red}aws:${AWS_PROFILE}%f")
+    else out+=("%F{yellow}aws:${AWS_PROFILE}%f"); fi
+  fi
+  print -n "${(j: :)out}"
+}
+RPROMPT='$(_rprompt)'
+
+prompt-seg() {
+  local seg="$1" state="$2" s
+  if [[ -z "$seg" ]]; then
+    for s in gitlab github aws; do
+      [[ "${PROMPT_SEG[$s]}" == 1 ]] && echo "$s: on" || echo "$s: off"
+    done
+    return 0
+  fi
+  case "$seg" in
+    gitlab|github|aws|all) ;;
+    *) echo "Unknown segment: $seg (gitlab, github, aws, all)" >&2; return 1 ;;
+  esac
+  case "$state" in
+    on)  state=1 ;;
+    off) state=0 ;;
+    "")  [[ "$seg" == all ]] && { echo "Usage: prompt-seg all on|off" >&2; return 1; }
+         [[ "${PROMPT_SEG[$seg]}" == 1 ]] && state=0 || state=1 ;;
+    *)   echo "Usage: prompt-seg [gitlab|github|aws|all] [on|off]" >&2; return 1 ;;
+  esac
+  if [[ "$seg" == all ]]; then
+    for s in gitlab github aws; do PROMPT_SEG[$s]=$state; done
+  else
+    PROMPT_SEG[$seg]=$state
+  fi
+}
+
+_prompt_seg_complete() {
+  if (( CURRENT == 2 )); then compadd gitlab github aws all; else compadd on off; fi
+}
+compdef _prompt_seg_complete prompt-seg
 
 # =====================================================================================================
 # local overrides (token providers, account mappings, personal functions). See dotfiles/.zshrc.local.example

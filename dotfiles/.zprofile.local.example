@@ -3,7 +3,11 @@
 
 # Default AWS profile for new shells (switch later with aws-use <profile>)
 # export AWS_PROFILE=my-profile
-# SHOW_AWS_PROMPT=0   # hide the aws:<profile> right prompt
+
+# Right prompt segments shown in new shells (1 = on, 0 = off). Toggle later with prompt-seg.
+# SHOW_GITLAB_PROMPT=1   # gitlab:<account>
+# SHOW_GITHUB_PROMPT=1   # github:<account>
+# SHOW_AWS_PROMPT=1      # aws:<profile>
 
 # Name used by the login banner (defaults to $USER)
 # export GREETING_NAME="Your Name"

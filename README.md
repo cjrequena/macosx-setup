@@ -24,9 +24,10 @@ Tested on **macOS 26 (Apple Silicon)**. Intel Macs work too (Homebrew under `/us
 6. [Shell configuration](#-shell-configuration)
 7. [Accounts and tokens](#-accounts-and-tokens)
 8. [AWS profiles](#-aws-profiles)
-9. [Keeping things up to date](#-keeping-things-up-to-date)
-10. [Troubleshooting](#-troubleshooting)
-11. [Development](#-development)
+9. [Right prompt](#-right-prompt)
+10. [Keeping things up to date](#-keeping-things-up-to-date)
+11. [Troubleshooting](#-troubleshooting)
+12. [Development](#-development)
 
 ---
 
@@ -138,6 +139,7 @@ The first `dotfiles` run created two **untracked** files from templates. Edit th
 export AWS_PROFILE=my-profile  # default AWS profile for new shells
 export GREETING_NAME="Your Name"
 # export SHOW_BANNER=0        # turn off the login banner
+# SHOW_GITHUB_PROMPT=0        # hide a right-prompt segment (also SHOW_GITLAB_PROMPT, SHOW_AWS_PROMPT)
 ```
 
 **`~/.zshrc.local`**: personal interactive config, such as your token accounts:
@@ -389,6 +391,7 @@ The dotfiles are **symlinked**, not copied. Editing `~/.zshrc` edits `dotfiles/.
 | `token-provider <name>` | Register a token provider, creating `<name>-use` |
 | `gitlab-use` / `github-use` / `<name>-use` | Switch the active account for a provider |
 | `aws-use [profile]` / `aws-off` | Switch / clear `AWS_PROFILE` (logs in to SSO if needed) |
+| `prompt-seg [segment] [on\|off]` | Show / hide / toggle a right-prompt segment (`gitlab`, `github`, `aws`, `all`) |
 
 ---
 
@@ -409,7 +412,7 @@ gitlab-use                  # list accounts and show the active one
 token-rm gitlab work        # delete the stored token
 ```
 
-`github-use` works the same way and exports `GITHUB_TOKEN`, `GITHUB_HOST` and `GITHUB_ACCOUNT`. Account names tab-complete.
+`github-use` works the same way and exports `GITHUB_TOKEN`, `GITHUB_HOST` and `GITHUB_ACCOUNT`. Account names tab-complete. The active GitLab and GitHub accounts show on the [right prompt](#-right-prompt).
 
 **Adding another provider.** `gitlab` and `github` are built in. For anything else, e.g. an `ACME_TOKEN`, add this to `~/.zshrc.local`:
 
@@ -479,7 +482,7 @@ AWS profiles live in `~/.aws/config` (not in this repo), and `AWS_PROFILE` picks
 
 | Piece | Where | Tracked in git? |
 |---|---|---|
-| `aws-use`, `aws-off`, prompt indicator | `dotfiles/.zshrc` | ✅ yes |
+| `aws-use`, `aws-off`, prompt segment | `dotfiles/.zshrc` | ✅ yes |
 | Default profile (`export AWS_PROFILE=…`) | `~/.zprofile.local` | ❌ no |
 | Profiles and SSO settings | `~/.aws/config` | ❌ no |
 
@@ -491,11 +494,44 @@ aws s3 ls --profile other   # one-off command without switching
 AWS_PROFILE=other terraform plan
 ```
 
-The right side of the prompt shows the active profile: yellow `aws:<profile>`, or **red** when the name contains `prod`. Set `SHOW_AWS_PROMPT=0` in `~/.zprofile.local` to hide it.
+The right side of the prompt shows the active profile: yellow `aws:<profile>`, or **red** when the name contains `prod`. See [Right prompt](#-right-prompt) to hide it.
 
 **Fewer logins:** if your profiles share one `[sso-session <name>]` block in `~/.aws/config`, a single `aws sso login` covers all of them. Older configs repeat `sso_start_url` in every profile. Run `aws configure sso` to switch to the shared format.
 
 **Static keys:** if a service only gives you access keys, don't put them in `~/.aws/credentials` in plain text. Use [`aws-vault`](https://github.com/99designs/aws-vault), or a `credential_process` that reads them from the Keychain.
+
+---
+
+## 🧷 Right prompt
+
+The right side of the prompt shows which accounts are active, so you can see where a command will go before you run it:
+
+```
+~/projects/api %                gitlab:work github:personal aws:dev-account
+```
+
+| Segment | Shown after | Color |
+|---|---|---|
+| `gitlab:<account>` | `gitlab-use <account>` (`GITLAB_ACCOUNT`) | magenta |
+| `github:<account>` | `github-use <account>` (`GITHUB_ACCOUNT`) | blue |
+| `aws:<profile>` | `aws-use <profile>` (`AWS_PROFILE`) | yellow, **red** if the name contains `prod` |
+
+A segment appears only while its account or profile is set. Hiding a segment changes only the label. The token, account and profile stay active.
+
+```bash
+prompt-seg                  # show which segments are on/off
+prompt-seg github off       # hide one segment
+prompt-seg github on        # show it again
+prompt-seg aws              # no on/off: toggle it
+prompt-seg all off          # hide everything (all needs on/off)
+```
+
+`prompt-seg` lasts for the current shell. To choose what new shells show:
+
+| Where | How |
+|---|---|
+| `~/.zprofile.local` | `SHOW_GITLAB_PROMPT=0`, `SHOW_GITHUB_PROMPT=0`, `SHOW_AWS_PROMPT=0` |
+| `~/.zshrc.local` | a `prompt-seg github off` line, or your own `RPROMPT='…'` to replace the whole right prompt |
 
 ---
 
