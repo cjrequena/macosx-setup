@@ -555,6 +555,7 @@ prompt-seg all off          # hide everything (all needs on/off)
 | `git: command not found` on a new Mac | Run `xcode-select --install` first ([Step 1](#step-1-install-the-xcode-command-line-tools)). |
 | `brew: command not found` right after install | Open a new terminal, or run `eval "$(/opt/homebrew/bin/brew shellenv)"`. |
 | A cask fails with "No Cask with this name" or "disabled" | It was renamed or removed upstream. Run `brew info --cask <name>` and update `vars/packages.yml`. |
+| A cask fails with "It seems there is already an App at ..." | The app was installed outside Homebrew. The playbook adopts such apps (`--adopt`). If adopting needs `sudo` (error mentions `chgrp ... admin`), run `brew install --cask --adopt <name>` once in a terminal, then run `./setup.sh --only playbook` again. |
 | A cask fails on a security prompt | Approve it in System Settings → Privacy & Security, then run `./setup.sh --only playbook`. |
 | Playbook fails on one package and stops | Check the newest file in `logs/`. Fix or remove the package, then run the playbook step again. Packages already installed are skipped. |
 | `<provider>-use`: "No token in the Keychain" | Run `token-set <provider> <account>`. |
