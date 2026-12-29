@@ -72,6 +72,11 @@
         state: present
         path: "{{ homebrew_path }}"
         greedy: "{{ upgrade_homebrew_packages | bool }}"
+        # Take over apps already in /Applications that were installed outside
+        # Homebrew (manual/self-updated), instead of failing with
+        # "It seems there is already an App at ...". Only affects casks that
+        # are not yet brew-managed.
+        install_options: "adopt"
       register: brew_casks
       until: brew_casks is succeeded
       retries: 3
