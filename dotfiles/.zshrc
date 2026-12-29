@@ -235,11 +235,14 @@ compdef _aws_use_complete aws-use
 #   Starting state: SHOW_GITLAB_PROMPT / SHOW_GITHUB_PROMPT / SHOW_AWS_PROMPT=0 in ~/.zprofile.local,
 #   or a prompt-seg call in ~/.zshrc.local. Set your own RPROMPT in ~/.zshrc.local to replace it all.
 # =====================================================================================================
-typeset -gA PROMPT_SEG=(
-  gitlab "${SHOW_GITLAB_PROMPT:-1}"
-  github "${SHOW_GITHUB_PROMPT:-1}"
-  aws    "${SHOW_AWS_PROMPT:-1}"
-)
+_prompt_seg_init() {
+  typeset -gA PROMPT_SEG=(
+    gitlab "${SHOW_GITLAB_PROMPT:-1}"
+    github "${SHOW_GITHUB_PROMPT:-1}"
+    aws    "${SHOW_AWS_PROMPT:-1}"
+  )
+}
+_prompt_seg_init
 setopt prompt_subst
 
 _rprompt() {
@@ -256,6 +259,8 @@ RPROMPT='$(_rprompt)'
 
 prompt-seg() {
   local seg="$1" state="$2" s
+  # Shells that copy functions but not variables (e.g. Claude Code's `!`) lose PROMPT_SEG.
+  [[ ${(t)PROMPT_SEG} == association* ]] || _prompt_seg_init
   if [[ -z "$seg" ]]; then
     for s in gitlab github aws; do
       [[ "${PROMPT_SEG[$s]}" == 1 ]] && echo "$s: on" || echo "$s: off"
